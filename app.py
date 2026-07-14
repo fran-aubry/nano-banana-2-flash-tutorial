@@ -1,3 +1,8 @@
+"""
+Streamlit AI Video Studio tutorial application using the Gemini API.
+Learn how to build a Python web app for AI video generation and conversational video editing
+with Google GenAI, Gemini Omni Flash, and Gemini 3.1 Flash Lite.
+"""
 import base64
 import io
 import os
@@ -27,15 +32,14 @@ if "asset_blocks" not in st.session_state:
       "image": None,
       "prompt": "",
       "source": None,
+      "aspect_ratio": "1:1",
   }]
 if "selected_asset_index" not in st.session_state:
   st.session_state.selected_asset_index = None
-if "current_interaction_id" not in st.session_state:
-  st.session_state.current_interaction_id = None
-if "edit_count" not in st.session_state:
-  st.session_state.edit_count = 0
 if "generated_video_bytes" not in st.session_state:
   st.session_state.generated_video_bytes = None
+if "video_interaction" not in st.session_state:
+  st.session_state.video_interaction = None
 
 # --- Custom CSS for Styling ---
 st.markdown(
@@ -46,6 +50,30 @@ st.markdown(
     h1, h2, h3 { font-family: 'Inter', sans-serif; }
     .status-connected { color: #4CAF50; font-weight: bold; }
     .status-disconnected { color: #F44336; font-weight: bold; }
+    /* Primary button green styling */
+    div[data-testid="stBaseButton-primary"] button {
+        background-color: #10B981 !important;
+        border-color: #10B981 !important;
+        color: white !important;
+    }
+    div[data-testid="stBaseButton-primary"] button:hover {
+        background-color: #059669 !important;
+        border-color: #059669 !important;
+        color: white !important;
+    }
+    div[data-testid="stBaseButton-primary"] button:active {
+        background-color: #047857 !important;
+        border-color: #047857 !important;
+        color: white !important;
+    }
+    /* Limit the video player and its container to a maximum width of 500px */
+    div[data-testid="stVideo"] {
+        max-width: 500px !important;
+    }
+    video {
+        max-width: 500px !important;
+        height: auto !important;
+    }
 </style>
 """,
     unsafe_allow_html=True,
@@ -105,11 +133,11 @@ with st.sidebar:
         "image": None,
         "prompt": "",
         "source": None,
+        "aspect_ratio": "1:1",
     }]
     st.session_state.selected_asset_index = None
-    st.session_state.current_interaction_id = None
-    st.session_state.edit_count = 0
     st.session_state.generated_video_bytes = None
+    st.session_state.video_interaction = None
     st.rerun()
 
 # --- Main Content ---
@@ -196,8 +224,25 @@ for row_idx in range((total_slots + cols_per_row - 1) // cols_per_row):
         if prompt_val != block["prompt"]:
           st.session_state.asset_blocks[slot_idx]["prompt"] = prompt_val
 
+        # Image Aspect Ratio Selector
+        aspect_ratio_options = ["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9", "1:4", "4:1", "1:8", "8:1"]
+        current_aspect = block.get("aspect_ratio", "1:1")
+        if current_aspect not in aspect_ratio_options:
+          current_aspect = "1:1"
+        aspect_idx = aspect_ratio_options.index(current_aspect)
+        
+        aspect_val = st.selectbox(
+            "Aspect Ratio",
+            options=aspect_ratio_options,
+            index=aspect_idx,
+            key=f"aspect_{block['id']}",
+        )
+        if aspect_val != block.get("aspect_ratio"):
+          st.session_state.asset_blocks[slot_idx]["aspect_ratio"] = aspect_val
+
+        button_label = "EDIT" if block["image"] is not None else "GENERATE"
         if st.button(
-            "GENERATE",
+            button_label,
             use_container_width=True,
             type="secondary",
             key=f"gen_{block['id']}",
@@ -207,9 +252,21 @@ for row_idx in range((total_slots + cols_per_row - 1) // cols_per_row):
           elif not prompt_val.strip():
             st.warning("Provide a prompt.")
           else:
-            with st.spinner("Generating..."):
+            with st.spinner(f"{button_label.capitalize()}ing..."):
               try:
-                img = gemini_api.generate_image(client, prompt_val)
+                if block["image"] is not None:
+                  img = gemini_api.edit_image(
+                      client,
+                      block["image"],
+                      prompt_val,
+                      aspect_ratio=st.session_state.asset_blocks[slot_idx].get("aspect_ratio", "1:1")
+                  )
+                else:
+                  img = gemini_api.generate_image(
+                      client, 
+                      prompt_val, 
+                      aspect_ratio=st.session_state.asset_blocks[slot_idx].get("aspect_ratio", "1:1")
+                  )
                 if img:
                   utils.save_image(img, block['id'])
                   st.session_state.asset_blocks[slot_idx]["image"] = img
@@ -246,6 +303,7 @@ for row_idx in range((total_slots + cols_per_row - 1) // cols_per_row):
               "image": None,
               "prompt": "",
               "source": None,
+              "aspect_ratio": "1:1",
           })
           st.rerun()
       else:
@@ -262,8 +320,8 @@ if not valid_images:
 
 st.divider()
 
-# --- Step 3: Video Generation ---
-st.header("Step 3: Video Generation")
+# --- Step 2: Video Generation ---
+st.header("Step 2: Video Generation")
 st.markdown("Bring your selected asset to life using **Gemini Omni Flash**.")
 
 animation_prompt = st.text_area(
@@ -273,24 +331,35 @@ animation_prompt = st.text_area(
 
 aspect_ratio = st.selectbox("Aspect Ratio", options=["16:9", "9:16"], index=0)
 
+video_button_label = "Edit Video" if st.session_state.generated_video_bytes is not None else "Generate Video"
+
 if st.button(
-    "Generate Video", type="primary", use_container_width=True
+    video_button_label, type="primary", use_container_width=True
 ):
   if not client:
     st.error("Please provide a valid Gemini API Key in the sidebar.")
-  elif not valid_images:
+  elif not valid_images and video_button_label == "Generate Video":
     st.error("You must have at least one image first.")
   elif not animation_prompt.strip():
     st.error("Please provide an animation prompt.")
   else:
     with st.spinner(
-        "Rendering video with Gemini Omni Flash... This takes a few"
-        " moments."
+        f"{video_button_label}... This takes a few moments."
     ):
       try:
-        interaction = gemini_api.generate_video(
-            client, valid_images, animation_prompt, aspect_ratio
-        )
+        if video_button_label == "Edit Video" and st.session_state.video_interaction:
+            # We assume interaction object has a name attribute for previous_interaction_id
+            interaction_id = getattr(st.session_state.video_interaction, 'name', None)
+            if not interaction_id:
+                # Fallback to id if name is not present
+                interaction_id = getattr(st.session_state.video_interaction, 'id', None)
+            interaction = gemini_api.edit_video(
+                client, animation_prompt, interaction_id
+            )
+        else:
+            interaction = gemini_api.generate_video(
+                client, valid_images, animation_prompt, aspect_ratio
+            )
 
         # 4. Decode the inline base64 video output
         if (
@@ -299,70 +368,16 @@ if st.button(
             and interaction.output_video
         ):
           video_bytes = base64.b64decode(interaction.output_video.data)
-          utils.save_video(video_bytes, is_edit=False)
+          utils.save_video(video_bytes, is_edit=(video_button_label == "Edit Video"))
           st.session_state.generated_video_bytes = video_bytes
-          st.session_state.current_interaction_id = interaction.id
-          st.session_state.edit_count = 0
+          st.session_state.video_interaction = interaction
           st.success("Video successfully generated!")
           st.rerun()
         else:
           st.error("No video was returned from the Interactions API.")
       except Exception as e:
-        st.error(f"Error generating video: {e}")
+        st.error(f"Error {video_button_label.lower()}: {e}")
 
 # Display Video
 if st.session_state.generated_video_bytes:
   st.video(st.session_state.generated_video_bytes)
-
-st.divider()
-
-# --- Step 4: Conversational Video Refinement ---
-if st.session_state.current_interaction_id:
-  st.header("Step 4: AI Director's Cut (Conversational Edit)")
-
-  with st.expander("Refine Your Video", expanded=True):
-    edit_prompt = st.text_input(
-        "Refine this clip (e.g., 'Make the lighting warmer and add morning"
-        " fog'):"
-    )
-
-    if st.session_state.edit_count >= 3:
-      st.warning(
-          "You have reached the maximum of 3 sequential edits recommended for"
-          " Omni Flash."
-      )
-
-    if st.button("Apply Edit"):
-      if not client:
-        st.error("API Key required.")
-      elif not edit_prompt.strip():
-        st.error("Please provide an edit instruction.")
-      elif st.session_state.edit_count >= 3:
-        st.error(
-            "Maximum edit turns reached. Please start a new generation."
-        )
-      else:
-        with st.spinner("Refining video with Gemini Omni Flash..."):
-          try:
-            interaction = gemini_api.edit_video(
-                client, edit_prompt, st.session_state.current_interaction_id
-            )
-
-            if (
-                interaction
-                and hasattr(interaction, "output_video")
-                and interaction.output_video
-            ):
-              video_bytes = base64.b64decode(interaction.output_video.data)
-              utils.save_video(video_bytes, is_edit=True)
-              st.session_state.generated_video_bytes = video_bytes
-              st.session_state.current_interaction_id = interaction.id
-              st.session_state.edit_count += 1
-              st.success(
-                  f"Edit {st.session_state.edit_count}/3 applied successfully!"
-              )
-              st.rerun()
-            else:
-              st.error("No video was returned from the API.")
-          except Exception as e:
-            st.error(f"Error refining video: {e}")

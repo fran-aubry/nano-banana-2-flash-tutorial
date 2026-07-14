@@ -10,7 +10,7 @@ load_dotenv()
 # Initialize the Gemini API client
 client = Client()
 
-def generate_image(client, prompt: str) -> Image.Image | None:
+def generate_image(client, prompt: str, ratio: str = "1:1") -> Image.Image | None:
     """
     Generates an AI image using the Nano Banana 2 Lite model via the Gemini API.
     """
@@ -22,7 +22,7 @@ def generate_image(client, prompt: str) -> Image.Image | None:
         contents=prompt,
         config=types.GenerateContentConfig(
             response_modalities=[types.Modality.IMAGE],
-            image_config=types.ImageConfig(aspect_ratio="1:1"),
+            image_config=types.ImageConfig(aspect_ratio=ratio),
         ),
     )
     
@@ -40,7 +40,7 @@ def generate_image(client, prompt: str) -> Image.Image | None:
 if __name__ == "__main__":
         # Define our creative prompt for the AI model
         my_prompt = "A futuristic city skyline at sunset, cyberpunk style, highly detailed"
-        
+    
         # Generate the AI image
         result_image = generate_image(client, my_prompt)
         

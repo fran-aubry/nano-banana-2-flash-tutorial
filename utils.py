@@ -1,3 +1,7 @@
+"""
+Utility functions for the AI Video Studio Streamlit app.
+Handles saving generated AI images and videos from the Gemini API to the local filesystem.
+"""
 import os
 import time
 from PIL import Image
